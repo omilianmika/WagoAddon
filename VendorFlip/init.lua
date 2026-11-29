@@ -413,3 +413,5 @@ ev:SetScript("OnEvent", function(_, e)
     sellBought()
   end
 end)
+
+print("|cff00ff00VendorFlip|r loaded – open the Auction House to start.")
