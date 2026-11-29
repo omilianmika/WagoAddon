@@ -1,8 +1,10 @@
-# VendorFlip (Classic Era)
+# VendorFlip
+
+For clients with the **modern Auction House** (`C_AuctionHouse`), e.g. WoW Forever / ForeverAuras.
 
 Scans the AH for buyouts **below vendor sell price**, buys them, auto-vendors them.
 
-## Install – WeakAura (import string)
+## Install – WeakAura / ForeverAuras (import string)
 1. Copy everything in `VendorFlip.wa.txt`.
 2. `/wa` → **Import** → paste → **Import**.
 3. `/reload`.
@@ -16,8 +18,9 @@ Use **either** the WeakAura **or** the addon, not both.
 
 ## Use
 1. Open AH → panel appears to the right.
-2. **Scan** – full getAll scan (every 15 min), otherwise page by page.
-3. **Find next** → **BUY** – one click per item (Blizzard requires a click per purchase).
+2. **Scan** – full AH scan (server allows once per 15 min).
+3. **Find next** → **BUY** – one click per deal (Blizzard requires a click per purchase).
+   Stackable goods (commodities) are merged: BUY purchases all units below vendor price at once.
 4. **Skip** – drop a deal. **Sort** – toggle Profit / ROI.
 5. Each row: price, profit, ROI %. Bottom: **Potential** = total profit, total cost, ROI if you buy everything.
 6. Open any vendor → bought items are sold automatically (only the amount you bought).
@@ -28,7 +31,7 @@ In the panel (saved between sessions):
 - **Min ROI %** – minimum return on investment (default 0).
 Press Enter to apply; the list updates instantly without a new scan.
 
-Top of `init.lua`: `MAX_ROWS`, `MAX_PAGES`.
+Top of `init.lua`: `MAX_ROWS`, `SCAN_CHUNK`.
 
 ## Dev
 Edit `init.lua`, then run `./build.sh` to regenerate the addon and `VendorFlip.wa.txt`.

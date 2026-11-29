@@ -1,4 +1,4 @@
-## Interface: 11507
+## Interface: 11507, 11600, 11601
 ## Title: VendorFlip
 ## Notes: Buy AH items below vendor price and vendor them
 ## SavedVariables: VendorFlipDB
