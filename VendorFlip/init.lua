@@ -12,6 +12,7 @@ env.saved = env.saved or {}
 local S = env.saved
 S.bought   = S.bought or {}      -- [itemID] = count bought (to vendor later)
 S.profit   = S.profit or 0       -- total expected profit (copper)
+S.sortBy   = S.sortBy or "profit" -- "profit" or "roi"
 
 -------------------------------------------------------------------- settings
 local MIN_PROFIT  = 100          -- copper; skip deals smaller than 1 silver
@@ -25,7 +26,7 @@ local me = UnitName("player")
 
 local state = {
   scanning = false, page = 0, getAll = false,
-  candidates = {}, awaiting = false,
+  candidates = {}, awaiting = false, uncached = {},
   target = nil, searching = false, searchPage = 0,
 }
 env.state = state
@@ -53,7 +54,12 @@ end
 local function addCandidate(c) table.insert(state.candidates, c) end
 
 local function sortCandidates()
-  table.sort(state.candidates, function(a, b) return a.profit > b.profit end)
+  if S.sortBy == "roi" then
+    table.sort(state.candidates, function(a, b)
+      return a.profit / a.buyout > b.profit / b.buyout end)
+  else
+    table.sort(state.candidates, function(a, b) return a.profit > b.profit end)
+  end
 end
 
 -------------------------------------------------------------------- UI
@@ -91,6 +97,10 @@ local function button(key, text, x)
   f[key] = b
   return b
 end
+local sortBtn = f.sortBtn or CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+f.sortBtn = sortBtn
+sortBtn:SetSize(80, 18); sortBtn:SetPoint("TOPRIGHT", -6, -6)
+
 local scanBtn = button("scanBtn", "Scan", 8)
 local buyBtn  = button("buyBtn", "Buy next", 124)
 local skipBtn = button("skipBtn", "Skip", 240)
@@ -102,7 +112,7 @@ local function refresh()
     local c = state.candidates[r]
     f.rows[r]:SetText(c and string.format("|T%s:14|t %s x%d  %s  |cff00ff00+%s|r |cffffd100%d%%|r",
       c.tex or "", c.name or "?", c.count, money(c.buyout), money(c.profit),
-      c.profit / c.buyout * 100) or "")
+      math.floor(c.profit / c.buyout * 100)) or "")
   end
   -- potential: buy everything in the list and vendor it
   local cost, gain = 0, 0
@@ -110,7 +120,8 @@ local function refresh()
     cost = cost + c.buyout; gain = gain + c.profit
   end
   f.total:SetText(string.format("Potential (%d deals): |cff00ff00+%s|r  cost %s  ROI |cffffd100%d%%|r",
-    #state.candidates, money(gain), money(cost), cost > 0 and gain / cost * 100 or 0))
+    #state.candidates, money(gain), money(cost), cost > 0 and math.floor(gain / cost * 100) or 0))
+  sortBtn:SetText(S.sortBy == "roi" and "Sort: ROI" or "Sort: Profit")
   local t = state.candidates[1]
   buyBtn:SetEnabled(t ~= nil and not state.scanning)
   skipBtn:SetEnabled(t ~= nil)
@@ -123,8 +134,27 @@ end
 env.refresh = refresh
 
 -------------------------------------------------------------------- scanning
+local function retryUncached()
+  -- items whose vendor price wasn't cached during the scan: re-check once
+  if state.scanning or state.searching or state.target or #state.uncached == 0 then return end
+  local n, added = GetNumAuctionItems("list"), 0
+  for _, i in ipairs(state.uncached) do
+    if i <= n then
+      local c = evaluate(i)
+      if c then addCandidate(c); added = added + 1 end
+    end
+  end
+  wipe(state.uncached)
+  if added > 0 then
+    sortCandidates()
+    setStatus(string.format("+%d late deals (item cache). Total %d.", added, #state.candidates))
+    refresh()
+  end
+end
+
 local function finishScan()
   state.scanning = false
+  if state.getAll then C_Timer.After(3, retryUncached) end
   sortCandidates()
   setStatus(string.format("Scan done: %d deals. Session profit: %s",
     #state.candidates, money(S.profit)))
@@ -135,7 +165,8 @@ local function processPage()
   local n = GetNumAuctionItems("list")
   for i = 1, n do
     local c, uncached = evaluate(i)
-    if c then addCandidate(c) elseif uncached then GetItemInfo(uncached) end
+    if c then addCandidate(c)
+    elseif uncached then GetItemInfo(uncached); table.insert(state.uncached, i) end
   end
   return n
 end
@@ -152,7 +183,7 @@ end
 
 local function startScan()
   if state.scanning then return end
-  wipe(state.candidates)
+  wipe(state.candidates); wipe(state.uncached)
   state.target = nil; state.scanning = true; state.page = 0
   local canQuery, canGetAll = CanSendAuctionQuery()
   if canGetAll then
@@ -179,6 +210,19 @@ local function onScanUpdate()
   setStatus(string.format("Scanning page %d/%d – %d deals",
     state.page + 1, math.max(pages, 1), #state.candidates))
   state.page = state.page + 1
+  if #state.uncached > 0 and not state.getAll then
+    -- give the item cache a moment, re-check this page, then continue
+    local pageUncached = state.uncached
+    state.uncached = {}
+    C_Timer.After(0.5, function()
+      for _, i in ipairs(pageUncached) do
+        local c = evaluate(i); if c then addCandidate(c) end
+      end
+      if n == 0 or state.page >= pages then finishScan() else queryPage() end
+      refresh()
+    end)
+    return
+  end
   if n == 0 or state.page >= pages then finishScan() else queryPage() end
   refresh()
 end
@@ -261,6 +305,10 @@ skipBtn:SetScript("OnClick", function()
   dropTarget("Skipped."); state.searching = false
 end)
 scanBtn:SetScript("OnClick", startScan)
+sortBtn:SetScript("OnClick", function()
+  S.sortBy = (S.sortBy == "roi") and "profit" or "roi"
+  sortCandidates(); state.target = nil; refresh()
+end)
 
 -------------------------------------------------------------------- vendor
 local GetContainerNumSlots = C_Container and C_Container.GetContainerNumSlots or GetContainerNumSlots
