@@ -60,7 +60,7 @@ end
 local f = _G.VendorFlipFrame or CreateFrame("Frame", "VendorFlipFrame", UIParent,
           BackdropTemplateMixin and "BackdropTemplate")
 env.frame = f
-f:SetSize(330, 90 + MAX_ROWS * 18)
+f:SetSize(330, 110 + MAX_ROWS * 18)
 f:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
   edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14,
   insets = { left = 3, right = 3, top = 3, bottom = 3 } })
@@ -82,6 +82,9 @@ for r = 1, MAX_ROWS do
   f.rows[r] = fs
 end
 
+f.total = f.total or f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+f.total:SetPoint("BOTTOMLEFT", 10, 38); f.total:SetJustifyH("LEFT")
+
 local function button(key, text, x)
   local b = f[key] or CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
   b:SetSize(100, 22); b:SetPoint("BOTTOMLEFT", x, 8); b:SetText(text)
@@ -100,6 +103,13 @@ local function refresh()
     f.rows[r]:SetText(c and string.format("|T%s:14|t %s x%d  %s  |cff00ff00+%s|r",
       c.tex or "", c.name or "?", c.count, money(c.buyout), money(c.profit)) or "")
   end
+  -- potential: buy everything in the list and vendor it
+  local cost, gain = 0, 0
+  for _, c in ipairs(state.candidates) do
+    cost = cost + c.buyout; gain = gain + c.profit
+  end
+  f.total:SetText(string.format("Potential (%d deals): |cff00ff00+%s|r  cost %s",
+    #state.candidates, money(gain), money(cost)))
   local t = state.candidates[1]
   buyBtn:SetEnabled(t ~= nil and not state.scanning)
   skipBtn:SetEnabled(t ~= nil)

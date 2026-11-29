@@ -12,7 +12,8 @@ Scans the AH for buyouts **below vendor sell price**, buys them, auto-vendors th
 2. **Scan** (full getAll scan if available, every 15 min; else page scan).
 3. **Find next** → **BUY** (1 click per item – Blizzard requires a click per purchase).
 4. **Skip** drops a deal.
-5. Open any vendor → bought items sell automatically (only the amount you bought).
+5. Bottom line shows **Potential**: total profit + total cost if you buy every deal.
+6. Open any vendor → bought items sell automatically (only the amount you bought).
 
 ## Settings (top of `init.lua`)
 - `MIN_PROFIT` – minimum profit in copper (default 100 = 1s)
