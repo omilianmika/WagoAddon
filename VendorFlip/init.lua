@@ -60,7 +60,7 @@ end
 local f = _G.VendorFlipFrame or CreateFrame("Frame", "VendorFlipFrame", UIParent,
           BackdropTemplateMixin and "BackdropTemplate")
 env.frame = f
-f:SetSize(330, 110 + MAX_ROWS * 18)
+f:SetSize(360, 110 + MAX_ROWS * 18)
 f:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
   edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14,
   insets = { left = 3, right = 3, top = 3, bottom = 3 } })
@@ -78,7 +78,7 @@ f.rows = f.rows or {}
 for r = 1, MAX_ROWS do
   local fs = f.rows[r] or f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   fs:SetPoint("TOPLEFT", 10, -44 - (r - 1) * 18)
-  fs:SetWidth(310); fs:SetJustifyH("LEFT")
+  fs:SetWidth(340); fs:SetJustifyH("LEFT")
   f.rows[r] = fs
 end
 
@@ -87,13 +87,13 @@ f.total:SetPoint("BOTTOMLEFT", 10, 38); f.total:SetJustifyH("LEFT")
 
 local function button(key, text, x)
   local b = f[key] or CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-  b:SetSize(100, 22); b:SetPoint("BOTTOMLEFT", x, 8); b:SetText(text)
+  b:SetSize(110, 22); b:SetPoint("BOTTOMLEFT", x, 8); b:SetText(text)
   f[key] = b
   return b
 end
 local scanBtn = button("scanBtn", "Scan", 8)
-local buyBtn  = button("buyBtn", "Buy next", 112)
-local skipBtn = button("skipBtn", "Skip", 216)
+local buyBtn  = button("buyBtn", "Buy next", 124)
+local skipBtn = button("skipBtn", "Skip", 240)
 
 local function setStatus(t) f.status:SetText(t) end
 
