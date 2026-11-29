@@ -21,6 +21,13 @@ S.minROI    = S.minROI or 0       -- percent
 local MAX_ROWS    = 12           -- rows shown in list
 local SCAN_CHUNK  = 2000         -- listings processed per frame (avoids freezing)
 local AH = C_AuctionHouse
+-- quality filters must be switched ON, otherwise a search returns nothing
+local QUALITY_FILTERS = {}
+if Enum and Enum.AuctionHouseFilter then
+  for name, v in pairs(Enum.AuctionHouseFilter) do
+    if name:find("Quality") then table.insert(QUALITY_FILTERS, v) end
+  end
+end
 local SORT_PRICE = { { sortOrder = (Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price) or 0,
                        reverseSort = false } }
 
@@ -352,7 +359,7 @@ browseClass = function(token, idx)
   if AH.IsThrottledMessageSystemReady and not AH.IsThrottledMessageSystemReady() then
     C_Timer.After(0.5, function() browseClass(token, idx) end); return
   end
-  AH.SendBrowseQuery({ searchString = "", sorts = SORT_PRICE, filters = {},
+  AH.SendBrowseQuery({ searchString = "", sorts = SORT_PRICE, filters = QUALITY_FILTERS,
                        itemClassFilters = { { classID = CLASSES[idx] } } })
   C_Timer.After(0.5, function() pollBrowse(token, idx, -1, 0, 0) end)
 end
