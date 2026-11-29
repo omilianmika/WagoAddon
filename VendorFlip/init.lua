@@ -393,9 +393,17 @@ end
 -------------------------------------------------------------------- events
 local ev = _G.VendorFlipEvents or CreateFrame("Frame", "VendorFlipEvents")
 ev:UnregisterAllEvents()
+-- register only events this client knows (unknown events throw an error)
+local missing = {}
 for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
                      "AUCTION_ITEM_LIST_UPDATE", "MERCHANT_SHOW" }) do
-  ev:RegisterEvent(e)
+  local valid = not (C_EventUtils and C_EventUtils.IsEventValid) or C_EventUtils.IsEventValid(e)
+  if valid then ev:RegisterEvent(e) else table.insert(missing, e) end
+end
+if #missing > 0 or not QueryAuctionItems then
+  print(string.format("|cffff8000VendorFlip|r: unsupported client. Missing events: %s. QueryAuctionItems=%s C_AuctionHouse=%s",
+    #missing > 0 and table.concat(missing, ", ") or "none",
+    tostring(QueryAuctionItems ~= nil), tostring(C_AuctionHouse ~= nil)))
 end
 ev:SetScript("OnEvent", function(_, e)
   if e == "AUCTION_HOUSE_SHOW" then
