@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 OUT=addon/VendorFlip
 mkdir -p "$OUT"
 cat > "$OUT/VendorFlip.toc" <<'TOC'
-## Interface: 11507, 11600, 11601
+## Interface: 11507, 16001
 ## Title: VendorFlip
 ## Notes: Buy AH items below vendor price and vendor them
 ## SavedVariables: VendorFlipDB
