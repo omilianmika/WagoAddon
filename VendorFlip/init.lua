@@ -24,7 +24,16 @@ local AH = C_AuctionHouse
 
 -------------------------------------------------------------------- helpers
 local GetItemInfo = C_Item and C_Item.GetItemInfo or GetItemInfo
-local function money(c) return GetCoinTextureString(math.floor(c or 0)) end
+-- own coin formatter (GetCoinTextureString isn't available on every client)
+local function money(c)
+  c = math.floor(c or 0)
+  local g, sv, cu = math.floor(c / 10000), math.floor(c / 100) % 100, c % 100
+  local out = {}
+  if g > 0 then table.insert(out, "|cffffd700" .. g .. "g|r") end
+  if sv > 0 then table.insert(out, "|cffc7c7cf" .. sv .. "s|r") end
+  if cu > 0 or #out == 0 then table.insert(out, "|cffeda55f" .. cu .. "c|r") end
+  return table.concat(out, " ")
+end
 local me = UnitName("player")
 
 local state = {
@@ -180,8 +189,8 @@ local function setStatus(t) f.status:SetText(t) end
 local function refresh()
   for r = 1, MAX_ROWS do
     local c = state.candidates[r]
-    f.rows[r]:SetText(c and string.format("|T%s:14|t %s x%d  %s  |cff00ff00+%s|r |cffffd100%d%%|r",
-      c.tex or "", c.name or "?", c.count, money(c.buyout), money(c.profit),
+    f.rows[r]:SetText(c and string.format("|T%s:14|t %s %s  %s  |cff00ff00+%s|r |cffffd100%d%%|r",
+      c.tex or "", c.name or "?", c.estimate and "(1 st)" or ("x" .. c.count), money(c.buyout), money(c.profit),
       math.floor(c.profit / c.buyout * 100)) or "")
   end
   -- potential: buy everything in the list and vendor it
@@ -243,26 +252,113 @@ local function processFrom(start, token)
   end
 end
 
+local function refineNext()
+  local c = table.remove(state.refineQueue or {}, 1)
+  state.refining = c
+  if not c then finishScan(); return end
+  setStatus(string.format("Checking stackable goods %d / %d...",
+    state.refineTotal - #state.refineQueue, state.refineTotal))
+  AH.SendSearchQuery(c.key, { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } }, true)
+  local token = state.scanToken
+  C_Timer.After(5, function()   -- no answer: keep the 1-unit estimate
+    if state.refining == c and token == state.scanToken then refineNext() end
+  end)
+end
+
+local function onRefineResults(itemID)
+  local c = state.refining
+  if not c or c.id ~= itemID then return false end
+  local qty, cost = 0, 0
+  for i = 1, AH.GetNumCommoditySearchResults(c.id) or 0 do
+    local r = AH.GetCommoditySearchResultInfo(c.id, i)
+    if r and r.unitPrice and r.unitPrice < c.sp then
+      local q = r.quantity - (r.numOwnerItems or 0)
+      if q > 0 then qty = qty + q; cost = cost + q * r.unitPrice end
+    end
+  end
+  if qty > 0 then
+    c.count, c.buyout, c.profit, c.estimate = qty, cost, c.sp * qty - cost, nil
+  else
+    c.done = true
+  end
+  state.refining = nil
+  C_Timer.After(0.2, refineNext)
+  return true
+end
+
+-- fallback scan: normal AH search for everything. Gives the cheapest price per
+-- item; exact quantities are worked out when you click Find next.
+local function browseFinish()
+  local results = AH.GetBrowseResults() or {}
+  local retry = {}
+  local function take(r)
+    local id = r.itemKey and r.itemKey.itemID
+    if not id or not r.minPrice or r.minPrice <= 0 then return true end
+    local sp = sellPrice(id)
+    local name, _, _, _, _, _, _, _, _, tex = GetItemInfo(id)
+    if sp == nil or not name then return false end
+    if r.minPrice < sp then
+      addCandidate({ id = id, name = name, tex = tex, count = 1, buyout = r.minPrice,
+                     profit = sp - r.minPrice, sp = sp, key = r.itemKey,
+                     commodity = isCommodity(id), estimate = true })
+    end
+    return true
+  end
+  for _, r in ipairs(results) do
+    if not take(r) then GetItemInfo(r.itemKey.itemID); table.insert(retry, r) end
+  end
+  local token = state.scanToken
+  C_Timer.After(#retry > 0 and 2 or 0, function()
+    if token ~= state.scanToken then return end
+    for _, r in ipairs(retry) do take(r) end
+    -- commodities: look up how many units are actually below vendor price
+    state.refineQueue = {}
+    for _, c in ipairs(state.all) do
+      if c.commodity then table.insert(state.refineQueue, c) end
+    end
+    state.refineTotal = #state.refineQueue
+    refineNext()
+  end)
+end
+
+local function startBrowse()
+  state.browsing = true
+  setStatus("Searching the whole AH (normal search)...")
+  AH.SendBrowseQuery({ searchString = "", sorts = {
+      { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } },
+    filters = {}, itemClassFilters = {} })
+end
+
+local function onBrowseResults()
+  if not (state.scanning and state.browsing) then return end
+  if AH.HasFullBrowseResults() then
+    state.browsing = false
+    browseFinish()
+  else
+    setStatus(string.format("Searching... %d items so far", #(AH.GetBrowseResults() or {})))
+    AH.RequestMoreBrowseResults()
+  end
+end
+
 local function startScan()
   if state.scanning then return end
-  local wait = (S.lastScan or 0) + 15 * 60 - time()
-  if wait > 0 then
-    setStatus(string.format("Full scan on cooldown: %d min left.", math.ceil(wait / 60)))
-    return
-  end
   wipe(state.all); wipe(state.candidates); wipe(state.uncached); wipe(commodityAgg)
-  state.target = nil; state.scanning = true; state.processing = false
+  state.target = nil; state.scanning = true; state.processing = false; state.browsing = false
   state.scanToken = state.scanToken + 1
   local token = state.scanToken
-  setStatus("Full scan requested – waiting for the server...")
-  AH.ReplicateItems()
-  C_Timer.After(30, function()
-    if state.scanning and token == state.scanToken and not state.processing then
-      state.scanning = false
-      setStatus("No scan data. Full scan is limited to once per 15 min – try later.")
-      refresh()
-    end
-  end)
+  local canReplicate = not S.noReplicate and (S.lastScan or 0) + 15 * 60 <= time()
+  if canReplicate then
+    setStatus("Full scan requested – waiting for the server...")
+    AH.ReplicateItems()
+    C_Timer.After(10, function()
+      if state.scanning and token == state.scanToken and not state.processing then
+        S.noReplicate = true          -- server doesn't answer: use normal search from now on
+        startBrowse()
+      end
+    end)
+  else
+    startBrowse()
+  end
   refresh()
 end
 
@@ -304,7 +400,7 @@ searchTarget = function()
   state.searching = true
   state.searchToken = state.searchToken + 1
   local token = state.searchToken
-  c.key = itemKeyFor(c, c.triedLevel)
+  if not c.key or c.triedLevel then c.key = itemKeyFor(c, c.triedLevel) end
   AH.SendSearchQuery(c.key, { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } }, true)
   setStatus("Searching " .. c.name .. "...")
   C_Timer.After(6, function()
@@ -323,7 +419,7 @@ local function onItemResults()
   local c = state.target
   if not (state.searching and c and not c.commodity) then return end
   local n = AH.GetNumItemSearchResults(c.key) or 0
-  if n == 0 and not c.triedLevel then
+  if n == 0 and not c.triedLevel and not c.estimate then
     c.triedLevel = true; searchTarget(); return     -- gear: retry with item level
   end
   for i = 1, n do
@@ -334,6 +430,7 @@ local function onItemResults()
       if profit > 0 then
         state.searching = false
         c.ready, c.auctionID, c.price, c.count, c.profit = true, r.auctionID, r.buyoutAmount, qty, profit
+        c.estimate, c.buyout = nil, r.buyoutAmount
         setStatus(string.format("Ready: %s x%d – click BUY (+%s)", c.name, qty, money(profit)))
         refresh()
         return
@@ -345,6 +442,7 @@ end
 
 -- commodity: count cheap units, then ask the server for a price quote
 local function onCommodityResults(itemID)
+  if onRefineResults(itemID) then return end
   local c = state.target
   if not (state.searching and c and c.commodity and itemID == c.id) or c.quoting then return end
   local qty, cost = 0, 0
@@ -368,6 +466,7 @@ local function onCommodityQuote(unitPrice, totalPrice)
   local profit = c.sp * c.count - (totalPrice or 0)
   if profit <= 0 then nextTarget(c.name .. ": price went up – next."); return end
   c.ready, c.price, c.profit = true, totalPrice, profit
+  c.estimate, c.buyout = nil, totalPrice
   setStatus(string.format("Ready: %s x%d – click BUY (+%s)", c.name, c.count, money(profit)))
   refresh()
 end
@@ -449,6 +548,7 @@ local ev = _G.VendorFlipEvents or CreateFrame("Frame", "VendorFlipEvents")
 ev:UnregisterAllEvents()
 -- register only events this client knows (unknown events throw an error)
 for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "REPLICATE_ITEM_LIST_UPDATE",
+                     "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED",
                      "ITEM_SEARCH_RESULTS_UPDATED", "COMMODITY_SEARCH_RESULTS_UPDATED",
                      "COMMODITY_PRICE_UPDATED", "COMMODITY_PRICE_UNAVAILABLE",
                      "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED", "MERCHANT_SHOW" }) do
@@ -462,9 +562,12 @@ ev:SetScript("OnEvent", function(_, e, ...)
     f:SetPoint("TOPLEFT", AuctionHouseFrame or AuctionFrame or UIParent, "TOPRIGHT", 0, -12)
     f:Show(); setStatus("Press Scan."); refresh()
   elseif e == "AUCTION_HOUSE_CLOSED" then
-    f:Hide(); state.scanning = false; state.processing = false
+    f:Hide(); state.scanning = false; state.processing = false; state.browsing = false
+    state.refining = nil; state.refineQueue = nil
     state.searching = false; state.target = nil
     state.scanToken = state.scanToken + 1
+  elseif e == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or e == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
+    onBrowseResults()
   elseif e == "REPLICATE_ITEM_LIST_UPDATE" then
     onReplicateReady()
   elseif e == "ITEM_SEARCH_RESULTS_UPDATED" then
