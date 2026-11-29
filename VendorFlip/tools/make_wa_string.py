@@ -102,9 +102,10 @@ def build(code):
     return {"m": "d", "d": data, "v": 1421, "s": "5.20.0"}
 
 def main():
-    code = open(os.path.join(ROOT, "init.lua"), encoding="utf-8").read()
+    src = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "init.lua")
+    code = open(src, encoding="utf-8").read()
     s = "!WA:2!" + encode_for_print(deflate_raw(serialize(build(code))))
-    out = os.path.join(ROOT, "VendorFlip.wa.txt")
+    out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, "VendorFlip.wa.txt")
     open(out, "w").write(s)
     print(f"wrote {out} ({len(s)} chars)")
 
