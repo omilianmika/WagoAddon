@@ -18,8 +18,7 @@ Use **either** the WeakAura **or** the addon, not both.
 
 ## Use
 1. Open AH → panel appears to the right.
-2. **Scan** – tries a full AH scan (once per 15 min). If the server doesn't answer within
-   10 s it switches to a normal search of the whole AH (no time limit) and then checks
+2. **Scan** – searches the AH category by category (no time limit) and then checks
    how many units of each stackable good are below vendor price.
 3. **Find next** → **BUY** – one click per deal (Blizzard requires a click per purchase).
    Stackable goods (commodities) are merged: BUY purchases all units below vendor price at once.

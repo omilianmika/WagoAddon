@@ -378,19 +378,9 @@ local function startScan()
   state.target = nil; state.scanning = true; state.processing = false; state.browsing = false
   state.scanToken = state.scanToken + 1
   local token = state.scanToken
-  local canReplicate = not S.noReplicate and (S.lastScan or 0) + 15 * 60 <= time()
-  if canReplicate then
-    setStatus("Full scan requested – waiting for the server...")
-    AH.ReplicateItems()
-    C_Timer.After(10, function()
-      if state.scanning and token == state.scanToken and not state.processing then
-        S.noReplicate = true          -- server doesn't answer: use normal search from now on
-        startBrowse()
-      end
-    end)
-  else
-    startBrowse()
-  end
+  -- the full scan (ReplicateItems) gets no answer on this server and can block
+  -- other searches, so only the normal category search is used
+  startBrowse()
   refresh()
 end
 
