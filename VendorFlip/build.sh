@@ -30,3 +30,4 @@ end)
 LOADER
 } > "$OUT/VendorFlip.lua"
 echo "built $OUT"
+python3 tools/make_wa_string.py

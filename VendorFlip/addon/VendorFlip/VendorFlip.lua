@@ -15,9 +15,11 @@ local S = env.saved
 S.bought   = S.bought or {}      -- [itemID] = count bought (to vendor later)
 S.profit   = S.profit or 0       -- total expected profit (copper)
 S.sortBy   = S.sortBy or "profit" -- "profit" or "roi"
+S.minProfit = S.minProfit or 1000 -- copper (default 10 silver)
+S.minROI    = S.minROI or 0       -- percent
 
 -------------------------------------------------------------------- settings
-local MIN_PROFIT  = 100          -- copper; skip deals smaller than 1 silver
+-- Min profit (silver) and min ROI (%) are set in the panel and saved.
 local MAX_ROWS    = 12           -- rows shown in list
 local MAX_PAGES   = 5            -- pages to search when buying a target
 
@@ -28,7 +30,7 @@ local me = UnitName("player")
 
 local state = {
   scanning = false, page = 0, getAll = false,
-  candidates = {}, awaiting = false, uncached = {},
+  all = {}, candidates = {}, awaiting = false, uncached = {},
   target = nil, searching = false, searchPage = 0,
 }
 env.state = state
@@ -47,15 +49,23 @@ local function evaluate(i)
   local sp = sellPrice(id)
   if sp == nil then return nil, id end          -- item not cached yet
   local profit = sp * count - buyout
-  if profit >= MIN_PROFIT then
+  if profit > 0 then
     return { id = id, name = name, tex = tex, count = count,
              buyout = buyout, profit = profit }
   end
 end
 
-local function addCandidate(c) table.insert(state.candidates, c) end
+local function addCandidate(c) table.insert(state.all, c) end
 
+-- rebuild visible list from all scanned deals using current filters
 local function sortCandidates()
+  wipe(state.candidates)
+  for _, c in ipairs(state.all) do
+    if not c.done and c.profit >= S.minProfit
+       and c.profit / c.buyout * 100 >= S.minROI then
+      table.insert(state.candidates, c)
+    end
+  end
   if S.sortBy == "roi" then
     table.sort(state.candidates, function(a, b)
       return a.profit / a.buyout > b.profit / b.buyout end)
@@ -68,7 +78,7 @@ end
 local f = _G.VendorFlipFrame or CreateFrame("Frame", "VendorFlipFrame", UIParent,
           BackdropTemplateMixin and "BackdropTemplate")
 env.frame = f
-f:SetSize(360, 110 + MAX_ROWS * 18)
+f:SetSize(360, 134 + MAX_ROWS * 18)
 f:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
   edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14,
   insets = { left = 3, right = 3, top = 3, bottom = 3 } })
@@ -92,6 +102,33 @@ end
 
 f.total = f.total or f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 f.total:SetPoint("BOTTOMLEFT", 10, 38); f.total:SetJustifyH("LEFT")
+
+-- filter inputs: min profit (silver) and min ROI (%)
+local applyFilters -- defined below
+local function numBox(key, label, x, get, set)
+  local lbl = f[key .. "Lbl"] or f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  lbl:SetPoint("BOTTOMLEFT", x, 64); lbl:SetText(label)
+  f[key .. "Lbl"] = lbl
+  local eb = f[key] or CreateFrame("EditBox", nil, f, "InputBoxTemplate")
+  eb:SetSize(50, 18); eb:SetPoint("LEFT", lbl, "RIGHT", 8, 0)
+  eb:SetAutoFocus(false); eb:SetNumeric(true); eb:SetMaxLetters(6)
+  eb:SetText(tostring(get()))
+  local function commit(self)
+    set(tonumber(self:GetText()) or 0)
+    self:SetText(tostring(get())); self:ClearFocus()
+    if applyFilters then applyFilters() end
+  end
+  eb:SetScript("OnEnterPressed", commit)
+  eb:SetScript("OnEditFocusLost", commit)
+  eb:SetScript("OnEscapePressed", function(self) self:SetText(tostring(get())); self:ClearFocus() end)
+  f[key] = eb
+end
+numBox("minProfitBox", "Min profit (s):", 10,
+  function() return math.floor(S.minProfit / 100) end,
+  function(v) S.minProfit = v * 100 end)
+numBox("minRoiBox", "Min ROI %:", 190,
+  function() return S.minROI end,
+  function(v) S.minROI = v end)
 
 local function button(key, text, x)
   local b = f[key] or CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
@@ -185,7 +222,7 @@ end
 
 local function startScan()
   if state.scanning then return end
-  wipe(state.candidates); wipe(state.uncached)
+  wipe(state.all); wipe(state.candidates); wipe(state.uncached)
   state.target = nil; state.scanning = true; state.page = 0
   local canQuery, canGetAll = CanSendAuctionQuery()
   if canGetAll then
@@ -210,7 +247,7 @@ local function onScanUpdate()
   local _, total = GetNumAuctionItems("list")
   local pages = math.ceil((total or 0) / 50)
   setStatus(string.format("Scanning page %d/%d – %d deals",
-    state.page + 1, math.max(pages, 1), #state.candidates))
+    state.page + 1, math.max(pages, 1), #state.all))
   state.page = state.page + 1
   if #state.uncached > 0 and not state.getAll then
     -- give the item cache a moment, re-check this page, then continue
@@ -254,7 +291,8 @@ local function searchTarget()
 end
 
 local function dropTarget(msg)
-  table.remove(state.candidates, 1)
+  local c = table.remove(state.candidates, 1)
+  if c then c.done = true end
   state.target = nil; state.searchPage = 0
   if msg then setStatus(msg) end
   refresh()
@@ -307,6 +345,12 @@ skipBtn:SetScript("OnClick", function()
   dropTarget("Skipped."); state.searching = false
 end)
 scanBtn:SetScript("OnClick", startScan)
+applyFilters = function()
+  sortCandidates(); state.target = nil; state.searching = false
+  setStatus(string.format("Filter: min %s, ROI >= %d%% – %d deals",
+    money(S.minProfit), S.minROI, #state.candidates))
+  refresh()
+end
 sortBtn:SetScript("OnClick", function()
   S.sortBy = (S.sortBy == "roi") and "profit" or "roi"
   sortCandidates(); state.target = nil; refresh()
