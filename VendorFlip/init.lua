@@ -100,16 +100,17 @@ local function setStatus(t) f.status:SetText(t) end
 local function refresh()
   for r = 1, MAX_ROWS do
     local c = state.candidates[r]
-    f.rows[r]:SetText(c and string.format("|T%s:14|t %s x%d  %s  |cff00ff00+%s|r",
-      c.tex or "", c.name or "?", c.count, money(c.buyout), money(c.profit)) or "")
+    f.rows[r]:SetText(c and string.format("|T%s:14|t %s x%d  %s  |cff00ff00+%s|r |cffffd100%d%%|r",
+      c.tex or "", c.name or "?", c.count, money(c.buyout), money(c.profit),
+      c.profit / c.buyout * 100) or "")
   end
   -- potential: buy everything in the list and vendor it
   local cost, gain = 0, 0
   for _, c in ipairs(state.candidates) do
     cost = cost + c.buyout; gain = gain + c.profit
   end
-  f.total:SetText(string.format("Potential (%d deals): |cff00ff00+%s|r  cost %s",
-    #state.candidates, money(gain), money(cost)))
+  f.total:SetText(string.format("Potential (%d deals): |cff00ff00+%s|r  cost %s  ROI |cffffd100%d%%|r",
+    #state.candidates, money(gain), money(cost), cost > 0 and gain / cost * 100 or 0))
   local t = state.candidates[1]
   buyBtn:SetEnabled(t ~= nil and not state.scanning)
   skipBtn:SetEnabled(t ~= nil)
